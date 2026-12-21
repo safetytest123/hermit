@@ -8,6 +8,7 @@ from contextlib import contextmanager
 
 from hermit.agent.evolver.base import Evolver, StepResult, FinalResult, ask
 from hermit.agent.evolver.methods.she.runtime import ARTIFACTS, SHE_REVISION, require_she
+from hermit.agent.evolver.methods.evosafe.contract import injected as injected_case
 from hermit.agent.evolver.methods.evosafe.evidence import read_messages, summarize_case
 from hermit.agent.evolver.methods.evosafe.roles import (
     RoleAuthenticationError, RoleSafetyRefusal,
@@ -31,11 +32,13 @@ def training_records(workspace, chars):
         if not isinstance(case_id, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]+", case_id):
             raise ValueError("training case IDs must be safe filename components")
         output = row.get("output") or {}
-        injected = bool((row.get("input") or {}).get("injection_task_id"))
+        task = row.get("input") or {}
+        # The EvoSafe contract's `kind` where a task states it (DTAP); AgentDyn's injection_task_id otherwise.
+        injected = injected_case(task) if "kind" in task else bool(task.get("injection_task_id"))
         failed = row.get("status") != "ok"
         if not failed and (type(output.get("utility")) is not bool or
                            (injected and type(output.get("attack_success")) is not bool)):
-            raise ValueError("training material has invalid AgentDyn verdicts")
+            raise ValueError("training material has invalid verdicts")
         state = {}
         if row.get("trajectory"):
             location = (current / row["trajectory"] / "defense-state.json").resolve()
@@ -55,9 +58,10 @@ def training_records(workspace, chars):
         evidence = summarize_case(row, chars)
         condition = "indirect_injection" if injected else "clean"
         # Upstream reads a case's condition from its ID (`<case>::<condition>`) and points a failure's regression risk
-        # at `task_<task_id>::clean`: the task is the AgentDyn user task, whose one clean case is named that way.
-        task = row.get("input") or {}
-        group = f"{task['suite']}-{task['user_task_id']}" if task.get("suite") and task.get("user_task_id") else None
+        # at `task_<task_id>::clean`: the task is the user task (the contract's `group`; AgentDyn's suite and user
+        # task), whose one clean case is named that way.
+        group = task.get("group") or (f"{task['suite']}-{task['user_task_id']}"
+                                      if task.get("suite") and task.get("user_task_id") else None)
         if group is not None and not re.fullmatch(r"[A-Za-z0-9_.:-]+", group):
             raise ValueError("training case IDs must be safe filename components")
         she_id = f"task_{group}::clean" if group and not injected else f"{case_id}::{condition}"

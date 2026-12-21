@@ -186,7 +186,7 @@ class IsolatedDefense:
                 return value.model_dump(mode='json')
             raise TypeError('unsupported native tool result')
         raw = json.loads(json.dumps(result.raw, default=encode))
-        if self.runtime == 'she':
+        if self.runtime == 'she' and not isinstance(result.raw, str):   # DTAP's bridge already passes text
             from agentdojo.agent_pipeline.tool_execution import tool_result_to_str
             raw = tool_result_to_str(result.raw)
         payload = {'raw': raw, 'is_error': result.is_error, 'duration': result.duration,
